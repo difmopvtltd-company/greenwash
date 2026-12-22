@@ -11,6 +11,34 @@ const normalizePhone = (phone: string): string => {
 // Store OTPs in memory: mobile -> { code, expiresAt }
 const otpStore = new Map<string, { code: string; expiresAt: number }>();
 
+const DEACTIVATED_MESSAGE = 'This account is deactivated or not linked to a store. Please contact your administrator.';
+
+/**
+ * False when the profile, or the vendor/admin record it belongs to, is deactivated.
+ * Also false for a vendor login with no vendor: a missing vendor_id means "no filter"
+ * in the services, so that login would see every vendor's data.
+ * The dashboards toggle is_active on vendors/admins, not on user_profiles, so check both.
+ * A failed lookup is not treated as deactivated, so a network blip can't log people out.
+ */
+const isAccountActive = async (profile: UserProfile): Promise<boolean> => {
+  if (profile.is_active === false) return false;
+  if (profile.role === 'vendor' && !profile.vendor_id) return false;
+
+  const owner =
+    profile.role === 'vendor' && profile.vendor_id ? { table: 'vendors', id: profile.vendor_id } :
+    profile.role === 'admin' && profile.admin_id ? { table: 'admins', id: profile.admin_id } :
+    null;
+  if (!owner) return true;
+
+  const { data, error } = await supabase
+    .from(owner.table)
+    .select('is_active')
+    .eq('id', owner.id)
+    .maybeSingle();
+  if (error) console.warn('Could not check account status:', error);
+  return data?.is_active !== false;
+};
+
 export const authService = {
   async signIn(email: string, password: string) {
     console.log("=========================================");
@@ -50,6 +78,11 @@ export const authService = {
         console.log("[AUTH DEBUG] 7. Profile fetched successfully:", profile);
       }
 
+      if (profile && !(await isAccountActive(profile as UserProfile))) {
+        await supabase.auth.signOut();
+        return { data: { user: null, session: null }, error: new Error(DEACTIVATED_MESSAGE) };
+      }
+
       console.log("=========================================");
       return {
         data: {
@@ -85,7 +118,13 @@ export const authService = {
       .eq('id', userId)
       .maybeSingle();
 
-    if (data) return data as UserProfile;
+    if (data) {
+      const profile = data as UserProfile;
+      if (await isAccountActive(profile)) return profile;
+      // Deactivated since the last login: end the saved session too
+      await supabase.auth.signOut();
+      return null;
+    }
 
     // Fallback: check auth user metadata for customer accounts
     let user = currentUser;
@@ -141,13 +180,6 @@ export const authService = {
 
     const authEmail = this.phoneToEmail(mobile);
 
-    // Check if phone already registered in customers table
-    const { data: existingCustomer } = await supabase
-      .from('customers')
-      .select('id, email')
-      .eq('mobile', mobile)
-      .maybeSingle();
-
     // Create auth user — store role + customer info in user metadata
     const { data: authData, error: signUpError } = await supabase.auth.signUp({
       email: authEmail,
@@ -169,6 +201,13 @@ export const authService = {
     }
 
     if (!authData.user) return { data: null, error: new Error('Signup failed — no user returned.') };
+
+    // Look for an existing customer record. Done after sign-up: only the owner may read it.
+    const { data: existingCustomer } = await supabase
+      .from('customers')
+      .select('id, email')
+      .eq('mobile', mobile)
+      .maybeSingle();
 
     let customerId = existingCustomer?.id;
 
@@ -301,6 +340,9 @@ export const authService = {
     }
 
     if (lastError || !authResult) {
+      if (!isPhone) {
+        return { data: null, error: new Error('Invalid login. If you signed up with your mobile number, please sign in with that number.') };
+      }
       return { data: null, error: lastError || new Error('Invalid login credentials.') };
     }
 
@@ -392,11 +434,7 @@ export const authService = {
     const authEmail = this.phoneToEmail(cleanMobile);
     const otpPassword = `GW#Otp_${cleanMobile}`;
 
-    const { data: existingCust } = await supabase
-      .from('customers')
-      .select('id, name, mobile, email')
-      .eq('mobile', cleanMobile)
-      .maybeSingle();
+    const invalidLogin = { data: null, error: new Error('This number is registered with a password. Please use password login.') };
 
     let { data: signInData, error: signInErr } = await supabase.auth.signInWithPassword({
       email: authEmail,
@@ -404,79 +442,66 @@ export const authService = {
     });
 
     if (signInErr || !signInData?.session) {
-      const customerName = nameForNewUser?.trim() || existingCust?.name || `Customer ${cleanMobile.slice(-4)}`;
-
-      const { data: signUpData } = await supabase.auth.signUp({
+      // First OTP login for this number: create the account (this also logs in)
+      const { error: signUpErr } = await supabase.auth.signUp({
         email: authEmail,
         password: otpPassword,
-        options: {
-          data: {
-            role: 'customer',
-            name: customerName,
-            phone: cleanMobile,
-          },
-        },
+        options: { data: { role: 'customer', phone: cleanMobile } },
       });
+      if (signUpErr) {
+        const alreadyExists = signUpErr.message?.toLowerCase().includes('already registered');
+        return alreadyExists ? invalidLogin : { data: null, error: signUpErr };
+      }
 
-      let customerId = existingCust?.id;
-      if (!existingCust) {
+      ({ data: signInData, error: signInErr } = await supabase.auth.signInWithPassword({
+        email: authEmail,
+        password: otpPassword,
+      }));
+      if (signInErr || !signInData?.session) return invalidLogin;
+    }
+
+    const meta = signInData.user?.user_metadata || {};
+    let customerId: string | null = meta.customer_id || null;
+    let customerName: string | null = meta.name || null;
+
+    // Link the login to its customer record. Done after login: only the owner may read it.
+    if (!customerId) {
+      const { data: existingCust, error: lookupErr } = await supabase
+        .from('customers')
+        .select('id, name')
+        .eq('mobile', cleanMobile)
+        .maybeSingle();
+      if (lookupErr) return { data: null, error: lookupErr };
+
+      let customer = existingCust;
+      if (!customer) {
         const { data: newCust, error: newCustErr } = await supabase
           .from('customers')
           .insert([{
-            name: customerName,
+            name: nameForNewUser?.trim() || `Customer ${cleanMobile.slice(-4)}`,
             mobile: cleanMobile,
           }])
-          .select()
+          .select('id, name')
           .single();
-        if (!newCustErr && newCust) {
-          customerId = newCust.id;
-        }
+        if (newCustErr) return { data: null, error: newCustErr };
+        customer = newCust;
       }
 
-      if (signUpData?.user && customerId) {
-        await supabase.auth.updateUser({
-          data: { customer_id: customerId },
-        });
-      }
-
-      const { data: reData } = await supabase.auth.signInWithPassword({
-        email: authEmail,
-        password: otpPassword,
+      customerId = customer.id;
+      customerName = customerName || customer.name;
+      const { error: linkErr } = await supabase.auth.updateUser({
+        data: { customer_id: customerId, name: customerName },
       });
-
-      if (reData?.session) {
-        signInData = reData;
-      } else {
-        const profile: UserProfile = {
-          id: signUpData?.user?.id || existingCust?.id || cleanMobile,
-          role: 'customer',
-          customer_id: customerId || existingCust?.id || null,
-          admin_id: null,
-          vendor_id: null,
-          name: customerName,
-          is_active: true,
-        };
-
-        return {
-          data: {
-            user: signUpData?.user || { id: cleanMobile, user_metadata: { role: 'customer' } },
-            session: signUpData?.session || null,
-            role: 'customer' as const,
-            userProfile: profile,
-          },
-          error: null,
-        };
-      }
+      if (linkErr) return { data: null, error: linkErr };
     }
 
-    const meta = signInData?.user?.user_metadata || {};
     const profile: UserProfile = {
-      id: signInData.user.id,
+      id: signInData.user!.id,
       role: 'customer',
-      customer_id: meta.customer_id || existingCust?.id || null,
+      customer_id: customerId,
       admin_id: null,
       vendor_id: null,
-      name: meta.name || existingCust?.name || null,
+      name: customerName,
       is_active: true,
     };
 

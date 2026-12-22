@@ -21,6 +21,7 @@ import {
   ShieldAlert,
   Plus,
   Sparkles,
+  CalendarClock,
 } from 'lucide-react';
 import { useLanguage } from '../contexts/LanguageContext';
 import { clsx, type ClassValue } from 'clsx';
@@ -42,6 +43,7 @@ const VENDOR_NAV: NavItem[] = [
   { path: '/customers', label: 'customers', icon: Users },
   { path: '/services', label: 'categories', icon: LayoutGrid },
   { path: '/orders', label: 'orders', icon: Receipt },
+  { path: '/pickups', label: 'scheduled_pickups', icon: CalendarClock },
   { path: '/offers', label: 'promotional_offers', icon: Image },
   { path: '/settings', label: 'settings', icon: Settings },
 ];
@@ -51,6 +53,7 @@ const ADMIN_NAV: NavItem[] = [
   { path: '/admin/vendors', label: 'My Vendors', icon: Store },
   { path: '/customers', label: 'Customers', icon: Users },
   { path: '/admin/orders', label: 'History', icon: Receipt },
+  { path: '/pickups', label: 'Scheduled Pickups', icon: CalendarClock },
   { path: '/admin/reports', label: 'Reports', icon: BarChart2 },
   { path: '/admin/deletion-requests', label: 'Deletion Requests', icon: ShieldAlert },
   { path: '/admin/hero-settings', label: 'Hero Section', icon: Sparkles },
@@ -62,6 +65,7 @@ const SUPER_ADMIN_NAV: NavItem[] = [
   { path: '/super-admin/vendors', label: 'All Vendors', icon: Building2 },
   { path: '/customers', label: 'Customers', icon: Users },
   { path: '/super-admin/orders', label: 'All Orders', icon: ClipboardList },
+  { path: '/pickups', label: 'Scheduled Pickups', icon: CalendarClock },
   { path: '/super-admin/analytics', label: 'Analytics', icon: BarChart2 },
   { path: '/super-admin/audit-logs', label: 'Audit Logs', icon: FileText },
   { path: '/admin/hero-settings', label: 'Hero Section', icon: Sparkles },

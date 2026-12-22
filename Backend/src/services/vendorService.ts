@@ -1,4 +1,4 @@
-import { supabase } from '../config/supabase';
+import { supabase, createIsolatedClient } from '../config/supabase';
 import type { VendorData, VendorPayment, VendorStats } from '../../../src/types/hierarchy';
 
 export const vendorService = {
@@ -135,11 +135,8 @@ export const vendorService = {
   // ──────────────────────────────────────────────────────────
 
   async createVendorAuthUser(vendorId: string, email: string, password: string): Promise<void> {
-    // Save the caller's current session so we can restore it after signUp()
-    // (signUp automatically signs in the new user, which would kill the caller's session)
-    const { data: { session: callerSession } } = await supabase.auth.getSession();
-
-    const { data: authData, error: authErr } = await supabase.auth.signUp({ email, password });
+    // Sign up on a separate client so the caller stays logged in and the profile is saved as them
+    const { data: authData, error: authErr } = await createIsolatedClient().auth.signUp({ email, password });
     if (authErr) throw authErr;
     if (!authData.user) throw new Error('User creation failed');
 
@@ -151,19 +148,6 @@ export const vendorService = {
       is_active: true,
     }]);
     if (profileErr) throw profileErr;
-
-    // Sign out the newly created vendor session
-    await supabase.auth.signOut();
-
-    // Restore the caller's real session if they had one (real super admin, not demo bypass)
-    if (callerSession?.access_token && callerSession.refresh_token) {
-      await supabase.auth.setSession({
-        access_token: callerSession.access_token,
-        refresh_token: callerSession.refresh_token,
-      });
-    }
-    // Demo bypass users (sb-demo-session in localStorage) are unaffected because
-    // AuthContext's onAuthStateChange guard skips updates while demo session is active
   },
 
   // ──────────────────────────────────────────────────────────
@@ -209,7 +193,7 @@ export const vendorService = {
       { data: orders },
     ] = await Promise.all([
       supabase.from('customers').select('*', { count: 'exact', head: true }).eq('vendor_id', vendorId),
-      supabase.from('orders').select('total_amount, payment_status, created_at').eq('vendor_id', vendorId).neq('order_status', 'Cancelled'),
+      supabase.from('orders').select('total_amount, balance_amount, payment_status, created_at').eq('vendor_id', vendorId).neq('order_status', 'Cancelled'),
     ]);
 
     const totalRevenue = orders?.filter(o => o.payment_status === 'paid').reduce((s, o) => s + Number(o.total_amount), 0) ?? 0;
@@ -219,7 +203,7 @@ export const vendorService = {
       totalCustomers: customerCount ?? 0,
       totalOrders: orders?.length ?? 0,
       totalRevenue,
-      pendingPayments: orders?.filter(o => o.payment_status !== 'paid').reduce((s, o) => s + Number(o.total_amount), 0) ?? 0,
+      pendingPayments: orders?.filter(o => o.payment_status !== 'paid').reduce((s, o) => s + Number(o.balance_amount), 0) ?? 0,
       todaySales: todayOrders.reduce((s, o) => s + Number(o.total_amount), 0),
       todayOrders: todayOrders.length,
     };

@@ -15,7 +15,7 @@ const PublicReceipt: React.FC = () => {
       try {
         if (!id) return;
         setLoading(true);
-        const data = await orderService.getOrderById(id);
+        const data = await orderService.getPublicReceipt(id);
         setOrder(data);
       } catch (err) {
         console.error(err);

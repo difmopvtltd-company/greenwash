@@ -20,7 +20,7 @@ export const superAdminService = {
       supabase.from('customers').select('*', { count: 'exact', head: true }),
       supabase
         .from('orders')
-        .select('id, order_number, total_amount, payment_status, created_at, vendor_id, customers(name), vendors(name)')
+        .select('id, order_number, total_amount, balance_amount, payment_status, created_at, vendor_id, customers(name), vendors(name)')
         .gte('created_at', oneYearAgo.toISOString())
         .neq('order_status', 'Cancelled')
         .order('created_at', { ascending: false })
@@ -82,7 +82,7 @@ export const superAdminService = {
         .reduce((s, o) => s + Number(o.total_amount), 0),
       pendingRevenue: orderList
         .filter((o) => o.payment_status !== 'paid')
-        .reduce((s, o) => s + Number(o.total_amount), 0),
+        .reduce((s, o) => s + Number(o.balance_amount), 0),
       todayOrders: todayOrders.length,
       todaySales: todayOrders.reduce((s, o) => s + Number(o.total_amount), 0),
       salesTrend: Array.from(trendMap.entries()).map(([date, d]) => ({ date, ...d })),

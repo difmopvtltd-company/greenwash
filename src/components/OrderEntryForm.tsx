@@ -12,7 +12,7 @@ import {
   Check
 } from 'lucide-react';
 import { customerService } from '@backend/services/customerService';
-import { orderService } from '@backend/services/orderService';
+import { orderService, getBalanceDue, getCollectedAfterAdvance } from '@backend/services/orderService';
 import { vendorService } from '@backend/services/vendorService';
 import { notificationService } from '@backend/services/notificationService';
 import { PrintReceipt } from './PrintReceipt';
@@ -30,7 +30,23 @@ interface SaleRow {
   unit: string;
   price: number;
   amount: number;
+  /** Per-service prices of a saved item, kept so an edit doesn't turn iron or dry-clean into wash. */
+  savedPrices?: { wash: number; iron: number; dryClean: number };
 }
+
+/** Split a row's single rate back into the per-service price columns. */
+const getServicePrices = (row: SaleRow) => {
+  const saved = row.savedPrices;
+  if (saved) {
+    if (saved.wash + saved.iron + saved.dryClean === row.price) {
+      return { wash_price: saved.wash, iron_price: saved.iron, dry_clean_price: saved.dryClean };
+    }
+    // Rate was changed: keep it on the same service when there was only one
+    if (saved.dryClean > 0 && !saved.wash && !saved.iron) return { wash_price: 0, iron_price: 0, dry_clean_price: row.price };
+    if (saved.iron > 0 && !saved.wash && !saved.dryClean) return { wash_price: 0, iron_price: row.price, dry_clean_price: 0 };
+  }
+  return { wash_price: row.price, iron_price: 0, dry_clean_price: 0 };
+};
 
 const formatDateSafe = (dateStr: any) => {
   if (!dateStr || typeof dateStr !== 'string') return '';
@@ -58,6 +74,7 @@ export const OrderEntryForm: React.FC<OrderEntryFormProps> = ({ onClose, onSucce
   const [loading, setLoading] = useState(true);
   const [isPreviewMode, setIsPreviewMode] = useState(false);
   const [currentEditOrderId, setCurrentEditOrderId] = useState(editOrderId);
+  const [editOrderBranchId, setEditOrderBranchId] = useState<string | null>(null);
 
   useEffect(() => {
     setCurrentEditOrderId(editOrderId);
@@ -107,6 +124,7 @@ export const OrderEntryForm: React.FC<OrderEntryFormProps> = ({ onClose, onSucce
   const [createdOrderId, setCreatedOrderId] = useState('');
   const [createdOrder, setCreatedOrder] = useState<any>(null);
   const [advanceAmount, setAdvanceAmount] = useState(0);
+  const [collectedAmount, setCollectedAmount] = useState(0); // Paid after the advance, on a saved order
   const [pdfUrl, setPdfUrl] = useState<string | null>(null);
 
   const [rows, setRows] = useState<SaleRow[]>([
@@ -322,11 +340,13 @@ export const OrderEntryForm: React.FC<OrderEntryFormProps> = ({ onClose, onSucce
         if (order) {
           setSelectedCustomerId(order.customer_id);
           setSelectedCustomer(order.customers);
+          setEditOrderBranchId(order.branch_id || null);
           setCustomerSearch(order.customers?.name || '');
           setOrderDate(new Date(order.created_at).toISOString().split('T')[0]);
           setDueDate(order.due_date || '');
           setOrderNo(order.order_number || '');
           setAdvanceAmount(order.advance_amount || 0);
+          setCollectedAmount(getCollectedAfterAdvance(order));
           setDiscount(order.discount_amount || 0);
           setDiscountType('amount'); // Default for imported
 
@@ -335,14 +355,15 @@ export const OrderEntryForm: React.FC<OrderEntryFormProps> = ({ onClose, onSucce
             .filter((item: any) => !item.custom_item_name?.startsWith('[CHARGE]'))
             .map((item: any) => ({
               id: item.id,
-              category: item.wash_price > 0 && item.iron_price > 0 ? 'Wash & Iron' : item.wash_price > 0 ? 'Wash' : 'Iron',
+              category: item.dry_clean_price > 0 ? 'Dry Clean' : item.wash_price > 0 && item.iron_price > 0 ? 'Wash & Iron' : item.wash_price > 0 ? 'Wash' : 'Iron',
               item_id: item.cloth_type_id || 'custom',
               item_name: item.custom_item_name || item.cloth_types?.name || '',
               description: '',
               qty: item.quantity,
               unit: 'PCS',
-              price: (item.wash_price || 0) + (item.iron_price || 0),
-              amount: item.subtotal
+              price: (item.wash_price || 0) + (item.iron_price || 0) + (item.dry_clean_price || 0),
+              amount: item.subtotal,
+              savedPrices: { wash: item.wash_price || 0, iron: item.iron_price || 0, dryClean: item.dry_clean_price || 0 }
             }));
 
           if (mappedRows.length > 0) setRows(mappedRows);
@@ -404,6 +425,11 @@ export const OrderEntryForm: React.FC<OrderEntryFormProps> = ({ onClose, onSucce
       if (row.id === id) {
         let updated = { ...row, ...updates };
 
+        // A different item or category no longer matches the saved service prices
+        if (updates.category !== undefined || updates.item_id !== undefined) {
+          updated.savedPrices = undefined;
+        }
+
         // 1. Handle Unit Toggle Logic
         if (updates.unit === 'KG') {
           updated.price = 80; // Force 80 for KG
@@ -437,6 +463,7 @@ export const OrderEntryForm: React.FC<OrderEntryFormProps> = ({ onClose, onSucce
   const chargesTotal = additionalCharges.reduce((sum, c) => sum + c.amount, 0);
   const discountAmount = discountType === 'amount' ? discount : (subtotal * discount) / 100;
   const grandTotal = Math.max(0, Math.round(subtotal - discountAmount - coinsToRedeem + chargesTotal));
+  const balanceDue = getBalanceDue(grandTotal, advanceAmount, collectedAmount);
 
   const handleSave = async () => {
     if (!selectedCustomerId) {
@@ -455,8 +482,7 @@ export const OrderEntryForm: React.FC<OrderEntryFormProps> = ({ onClose, onSucce
           cloth_type_id: (!r.item_id || r.item_id === 'custom') ? null : r.item_id,
           item_name: r.item_name,
           quantity: r.qty,
-          wash_price: r.price, // Map single rate to wash_price as standard column
-          iron_price: 0,
+          ...getServicePrices(r), // New rows store their single rate in wash_price
           subtotal: r.amount
         };
       });
@@ -474,9 +500,14 @@ export const OrderEntryForm: React.FC<OrderEntryFormProps> = ({ onClose, onSucce
         }))
       ];
 
+      const effectiveVendorId = vendorId || selectedCustomer?.vendor_id || null;
+      const effectiveBranchId = vendorId
+        ? (vendorData?.branch_id || null)
+        : (selectedCustomer?.branch_id || null);
+
       const finalOrderData = {
         customerId: selectedCustomerId,
-        branchId: selectedCustomer?.branch_id || null,
+        branchId: currentEditOrderId ? (editOrderBranchId || effectiveBranchId) : effectiveBranchId,
         totalAmount: grandTotal,
         advanceAmount,
         discountAmount,
@@ -493,13 +524,13 @@ export const OrderEntryForm: React.FC<OrderEntryFormProps> = ({ onClose, onSucce
       } else {
         const order = await orderService.createOrder(
           selectedCustomerId,
-          selectedCustomer?.branch_id || null,
+          effectiveBranchId,
           grandTotal,
           finalItems,
           advanceAmount,
           discountAmount,
           dueDate,
-          selectedCustomer?.vendor_id || vendorId
+          effectiveVendorId
         );
         savedOrder = order;
         setCreatedOrderId(order.id);
@@ -528,7 +559,7 @@ export const OrderEntryForm: React.FC<OrderEntryFormProps> = ({ onClose, onSucce
           const url = await receiptService.generateAndUploadReceipt('hidden-receipt-capture', orderRef);
           setPdfUrl(url);
 
-          const balance = (grandTotal - advanceAmount).toLocaleString();
+          const balance = balanceDue.toLocaleString();
           const msg = `Greetings from Green Wash Co.\n` +
             `We are pleased to have you as a valuable customer. Please find the details of your transaction.\n` +
             `Invoice No:-${orderRef}\n\n` +
@@ -560,7 +591,7 @@ export const OrderEntryForm: React.FC<OrderEntryFormProps> = ({ onClose, onSucce
   const handleWhatsAppShare = () => {
     const orderRef = createdOrder?.order_number ? `GWC${createdOrder.order_number}` : 'GWC' + createdOrderId.slice(0, 4).toUpperCase();
     const total = grandTotal.toLocaleString();
-    const balance = (grandTotal - advanceAmount).toLocaleString();
+    const balance = balanceDue.toLocaleString();
 
     const message = `Greetings from Green Wash Co.\n` +
       `We are pleased to have you as a valuable customer. Please find the details of your transaction.\n` +
@@ -1175,9 +1206,15 @@ export const OrderEntryForm: React.FC<OrderEntryFormProps> = ({ onClose, onSucce
                     <span>Advance Received</span>
                     <input type="number" className="w-20 h-8 text-right bg-white border border-emerald-200 rounded-lg text-[10px] font-black p-2 uppercase focus:ring-2 focus:ring-emerald-500/20" value={advanceAmount} onChange={(e) => setAdvanceAmount(parseFloat(e.target.value) || 0)} />
                   </div>
+                  {collectedAmount > 0 && (
+                    <div className="flex justify-between items-center text-xs font-bold text-emerald-600 px-2">
+                      <span>Collected Later</span>
+                      <span>₹ {collectedAmount.toLocaleString()}</span>
+                    </div>
+                  )}
                   <div className="pt-4 border-t border-slate-100 flex flex-col items-center">
                     <span className="text-[9px] font-black text-slate-400 mb-1 uppercase tracking-widest text-center">Remaining Balance</span>
-                    <span className="text-2xl font-black text-red-500 tracking-tighter text-center">₹ {(grandTotal - advanceAmount).toLocaleString()}</span>
+                    <span className="text-2xl font-black text-red-500 tracking-tighter text-center">₹ {balanceDue.toLocaleString()}</span>
                   </div>
                   <div className="pt-2 flex flex-col items-center">
                     <span className="text-[9px] font-black text-slate-400 mb-1 uppercase tracking-widest text-center">Grand Total</span>
@@ -1325,9 +1362,15 @@ export const OrderEntryForm: React.FC<OrderEntryFormProps> = ({ onClose, onSucce
                     <span>Advance Paid</span>
                     <span>₹ {advanceAmount}</span>
                   </div>
+                  {collectedAmount > 0 && (
+                    <div className="flex justify-between text-emerald-600 font-extrabold">
+                      <span>Collected Later</span>
+                      <span>₹ {collectedAmount}</span>
+                    </div>
+                  )}
                   <div className="flex justify-between text-rose-600 font-extrabold pt-1.5 border-t border-slate-100">
                     <span>Remaining Balance</span>
-                    <span>₹ {grandTotal - advanceAmount}</span>
+                    <span>₹ {balanceDue}</span>
                   </div>
                 </div>
               </div>
@@ -1385,7 +1428,7 @@ export const OrderEntryForm: React.FC<OrderEntryFormProps> = ({ onClose, onSucce
                 discount: discountAmount,
                 total: grandTotal,
                 advance: advanceAmount,
-                balance: (grandTotal - advanceAmount),
+                balance: balanceDue,
                 coinsRedeemed: coinsToRedeem,
                 paymentInfo: vendorPayment ? {
                   upiId: vendorPayment.upi_id,

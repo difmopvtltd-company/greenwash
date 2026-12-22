@@ -1,6 +1,24 @@
 import { supabase } from '../config/supabase';
 import { notificationService } from './notificationService';
 
+/**
+ * Money received on an order beyond its advance, e.g. via "Collect balance".
+ * It has no column of its own, so work it out from what is no longer owed.
+ */
+export const getCollectedAfterAdvance = (order: {
+  total_amount: number;
+  advance_amount: number | null;
+  balance_amount: number | null;
+  payment_status: string;
+}): number => {
+  const owed = order.payment_status === 'paid' ? 0 : Number(order.balance_amount ?? order.total_amount);
+  return Math.max(0, Number(order.total_amount) - Number(order.advance_amount || 0) - owed);
+};
+
+/** What is still owed. Money already collected can't push the balance below zero. */
+export const getBalanceDue = (total: number, advance: number, collected: number): number =>
+  collected > 0 ? Math.max(0, total - advance - collected) : total - advance;
+
 export const orderService = {
   /**
    * Fetch all cloth types (pricing data)
@@ -71,6 +89,11 @@ export const orderService = {
 
   async getNextOrderNumber(vendorId?: string | null): Promise<number> {
     try {
+      // Customers can't read other people's orders, so the database works it out
+      const { data: next, error: rpcError } = await supabase.rpc('gw_next_order_number', { p_vendor_id: vendorId ?? null });
+      if (!rpcError && next != null) return Number(next);
+
+      // Fallback until 20261223_lock_down_database.sql has been run
       let query = supabase
         .from('orders')
         .select('order_number')
@@ -218,13 +241,25 @@ export const orderService = {
         vendors (name, phone, address, vendor_payments(*)),
         branches (name, phone, address),
         order_items (
-          id, quantity, wash_price, iron_price, subtotal, custom_item_name,
+          id, cloth_type_id, quantity, wash_price, iron_price, dry_clean_price, subtotal, custom_item_name,
           cloth_types (name)
         )
       `)
       .eq('id', id)
       .single();
     if (error) throw error;
+    return data;
+  },
+
+  /**
+   * Fetch one receipt for the public link, without needing a login
+   */
+  async getPublicReceipt(id: string) {
+    const { data, error } = await supabase.rpc('gw_public_receipt', { p_order_id: id });
+    // PGRST202: function missing, i.e. 20261223_lock_down_database.sql has not been run yet
+    if (error?.code === 'PGRST202') return this.getOrderById(id);
+    if (error) throw error;
+    if (!data) throw new Error('Receipt not found');
     return data;
   },
 
@@ -281,12 +316,31 @@ export const orderService = {
   },
 
   /**
-   * Update payment status (Paid / Pending / Partially Paid)
+   * Mark an order paid or unpaid, keeping balance_amount in step.
+   * An unpaid order with an advance becomes 'partially_paid'.
    */
-  async updatePaymentStatus(orderId: string, status: 'paid' | 'pending' | 'partially_paid') {
+  async updatePaymentStatus(orderId: string, status: 'paid' | 'pending') {
+    let updates: { payment_status: string; balance_amount: number } = { payment_status: 'paid', balance_amount: 0 };
+
+    if (status === 'pending') {
+      const { data: order, error: fetchError } = await supabase
+        .from('orders')
+        .select('total_amount, advance_amount')
+        .eq('id', orderId)
+        .single();
+      if (fetchError) throw fetchError;
+
+      const advance = Number(order.advance_amount || 0);
+      const balance = Number(order.total_amount) - advance;
+      if (balance <= 0) {
+        throw new Error('The advance already covers this order. Edit the order and change the advance instead.');
+      }
+      updates = { payment_status: advance > 0 ? 'partially_paid' : 'pending', balance_amount: balance };
+    }
+
     const { data, error } = await supabase
       .from('orders')
-      .update({ payment_status: status })
+      .update(updates)
       .eq('id', orderId)
       .select();
 
@@ -295,35 +349,31 @@ export const orderService = {
   },
 
   /**
-   * Update an existing order and its items
+   * Update an existing order and its items.
+   * New items are saved before the old ones are removed, so a failure can't leave the order empty.
    */
   async updateOrder(orderId: string, orderData: any, items: any[]) {
-    // 1. Update main order record
-    const { error: orderError } = await supabase
+    // Keep any balance that was already collected
+    const { data: current, error: currentError } = await supabase
       .from('orders')
-      .update({
-        customer_id: orderData.customerId,
-        branch_id: orderData.branchId,
-        total_amount: orderData.totalAmount,
-        advance_amount: orderData.advanceAmount,
-        balance_amount: orderData.totalAmount - orderData.advanceAmount,
-        discount_amount: orderData.discountAmount,
-        due_date: orderData.dueDate,
-        payment_status: (orderData.advanceAmount >= orderData.totalAmount && orderData.totalAmount > 0) ? 'paid' : (orderData.advanceAmount > 0 ? 'partially_paid' : 'pending'),
-      })
-      .eq('id', orderId);
+      .select('total_amount, advance_amount, balance_amount, payment_status')
+      .eq('id', orderId)
+      .single();
 
-    if (orderError) throw orderError;
+    if (currentError) throw currentError;
 
-    // 2. Delete existing items
-    const { error: deleteError } = await supabase
+    const collected = getCollectedAfterAdvance(current);
+    const paidSoFar = orderData.advanceAmount + collected;
+
+    // 1. Remember the current items
+    const { data: oldItems, error: oldItemsError } = await supabase
       .from('order_items')
-      .delete()
+      .select('id')
       .eq('order_id', orderId);
 
-    if (deleteError) throw deleteError;
+    if (oldItemsError) throw oldItemsError;
 
-    // 3. Insert new items
+    // 2. Insert new items
     const orderItems = items.map(item => ({
       order_id: orderId,
       cloth_type_id: item.cloth_type_id,
@@ -331,14 +381,57 @@ export const orderService = {
       quantity: item.quantity,
       wash_price: item.wash_price,
       iron_price: item.iron_price,
+      dry_clean_price: item.dry_clean_price || 0,
       subtotal: item.subtotal
     }));
 
-    const { error: itemsError } = await supabase
+    const { data: newItems, error: itemsError } = await supabase
       .from('order_items')
-      .insert(orderItems);
+      .insert(orderItems)
+      .select('id');
 
     if (itemsError) throw itemsError;
+
+    const removeNewItems = async () => {
+      const { error } = await supabase
+        .from('order_items')
+        .delete()
+        .in('id', (newItems || []).map(i => i.id));
+      if (error) console.error('Could not undo new order items:', error);
+    };
+
+    // 3. Update main order record
+    const { error: orderError } = await supabase
+      .from('orders')
+      .update({
+        customer_id: orderData.customerId,
+        branch_id: orderData.branchId,
+        total_amount: orderData.totalAmount,
+        advance_amount: orderData.advanceAmount,
+        balance_amount: getBalanceDue(orderData.totalAmount, orderData.advanceAmount, collected),
+        discount_amount: orderData.discountAmount,
+        due_date: orderData.dueDate,
+        payment_status: (paidSoFar >= orderData.totalAmount && orderData.totalAmount > 0) ? 'paid' : (paidSoFar > 0 ? 'partially_paid' : 'pending'),
+      })
+      .eq('id', orderId);
+
+    if (orderError) {
+      await removeNewItems();
+      throw orderError;
+    }
+
+    // 4. Remove the old items
+    if (oldItems && oldItems.length > 0) {
+      const { error: deleteError } = await supabase
+        .from('order_items')
+        .delete()
+        .in('id', oldItems.map(i => i.id));
+
+      if (deleteError) {
+        await removeNewItems();
+        throw deleteError;
+      }
+    }
 
     return { id: orderId };
   },
@@ -430,7 +523,7 @@ export const orderService = {
     if (vendorId) customersQuery = customersQuery.eq('vendor_id', vendorId);
 
     let ordersQuery = supabase.from('orders')
-      .select('total_amount, payment_status, created_at, branch_id, branches(name)')
+      .select('total_amount, balance_amount, payment_status, created_at, branch_id, branches(name)')
       .gte('created_at', oneYearAgo.toISOString())
       .neq('order_status', 'Cancelled');
     if (vendorId) ordersQuery = ordersQuery.eq('vendor_id', vendorId);
@@ -491,8 +584,8 @@ export const orderService = {
       totalOrders: orders?.length || 0,
       totalRevenue: orders?.filter(o => o.payment_status === 'paid')
         .reduce((sum, o) => sum + Number(o.total_amount), 0) || 0,
-      pendingPayments: orders?.filter(o => o.payment_status === 'pending')
-        .reduce((sum, o) => sum + Number(o.total_amount), 0) || 0,
+      pendingPayments: orders?.filter(o => o.payment_status !== 'paid')
+        .reduce((sum, o) => sum + Number(o.balance_amount), 0) || 0,
       todaySales: orders?.filter(o => new Date(o.created_at) >= today)
         .reduce((sum, o) => sum + Number(o.total_amount), 0) || 0,
       todayOrders: orders?.filter(o => new Date(o.created_at) >= today).length || 0,

@@ -31,6 +31,7 @@ import Orders from './pages/Orders';
 import SaleOrder from './pages/SaleOrder';
 import Settings from './pages/Settings';
 import Offers from './pages/Offers';
+import ScheduledPickups from './pages/ScheduledPickups';
 import PricingManager from './pages/PricingManager';
 
 // Super Admin
@@ -90,6 +91,7 @@ const App: React.FC = () => {
             <Route path="/services"        element={wrap(['vendor', 'super_admin', 'admin'], <Categories />)} />
             <Route path="/orders"          element={wrap(['vendor', 'super_admin', 'admin'], <Orders />)} />
             <Route path="/sale-order"      element={wrap(['vendor', 'super_admin', 'admin'], <SaleOrder />)} />
+            <Route path="/pickups"         element={wrap(['vendor', 'super_admin', 'admin'], <ScheduledPickups />)} />
             <Route path="/offers"          element={wrap(['vendor', 'super_admin', 'admin'], <Offers />)} />
             <Route path="/pricing-manager" element={wrap(['super_admin', 'admin'], <PricingManager />)} />
             <Route path="/settings"        element={wrap(['vendor', 'super_admin', 'admin'], <Settings />)} />

@@ -21,3 +21,18 @@ if (!supabaseUrl || !supabaseAnonKey) {
 
 export const supabase = createClient(supabaseUrl, supabaseAnonKey);
 
+/**
+ * A throwaway client that never touches the logged-in user's stored session.
+ * Use it to create accounts for other people: signUp() logs the new user in,
+ * and on the main client that would replace the current user's session.
+ */
+export const createIsolatedClient = () =>
+  createClient(supabaseUrl, supabaseAnonKey, {
+    auth: {
+      persistSession: false,
+      autoRefreshToken: false,
+      detectSessionInUrl: false,
+      storageKey: 'gw-account-creation',
+    },
+  });
+

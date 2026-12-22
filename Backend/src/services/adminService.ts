@@ -1,4 +1,4 @@
-import { supabase } from '../config/supabase';
+import { supabase, createIsolatedClient } from '../config/supabase';
 import type { AdminData, AdminStats } from '../../../src/types/hierarchy';
 
 export const adminService = {
@@ -42,7 +42,7 @@ export const adminService = {
   },
 
   async createAdminAuthUser(adminId: string, email: string, password: string): Promise<void> {
-    const { data: authData, error: authErr } = await supabase.auth.signUp({ email, password });
+    const { data: authData, error: authErr } = await createIsolatedClient().auth.signUp({ email, password });
     if (authErr) throw authErr;
     if (!authData.user) throw new Error('User creation failed');
 
@@ -98,7 +98,7 @@ export const adminService = {
     if (vendorIds.length > 0) {
       const { data } = await supabase
         .from('orders')
-        .select('total_amount, payment_status, created_at, vendor_id')
+        .select('total_amount, balance_amount, payment_status, created_at, vendor_id')
         .in('vendor_id', vendorIds)
         .neq('order_status', 'Cancelled');
       orders = data ?? [];
@@ -139,7 +139,7 @@ export const adminService = {
       activeVendors: (vendors ?? []).filter((v: { is_active: boolean }) => v.is_active).length,
       totalOrders: orders?.length ?? 0,
       totalRevenue: (orders ?? []).filter((o: { payment_status: string }) => o.payment_status === 'paid').reduce((s: number, o: { total_amount: number }) => s + Number(o.total_amount), 0),
-      pendingRevenue: (orders ?? []).filter((o: { payment_status: string }) => o.payment_status !== 'paid').reduce((s: number, o: { total_amount: number }) => s + Number(o.total_amount), 0),
+      pendingRevenue: (orders ?? []).filter((o: { payment_status: string }) => o.payment_status !== 'paid').reduce((s: number, o: { balance_amount: number }) => s + Number(o.balance_amount), 0),
       todayOrders: (orders ?? []).filter((o: { created_at: string }) => new Date(o.created_at) >= today).length,
       salesTrend: Array.from(trendMap.entries()).map(([date, d]) => ({ date, ...d })),
       vendorPerformance,

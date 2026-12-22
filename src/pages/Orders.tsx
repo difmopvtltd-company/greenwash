@@ -201,7 +201,7 @@ export default function Orders() {
       fetchData();
     } catch (err) {
       console.error(err);
-      alert("Failed to update status.");
+      alert(err instanceof Error ? err.message : "Failed to update status.");
     } finally {
       setLoading(false);
     }
