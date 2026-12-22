@@ -57,8 +57,9 @@ export const orderService = {
       const { data } = await query;
       let categories = data || [];
 
-      // If scoped query returned nothing, try fetching all categories globally
-      if (categories.length === 0 && vendorId) {
+      // A branch with no services of its own uses the full list. Shared services don't count as
+      // its own, otherwise adding one shared service would hide all the others from that branch.
+      if (vendorId && !categories.some(c => c.vendor_id === vendorId)) {
         const { data: allData } = await supabase.from('categories').select('*').order('name');
         if (allData && allData.length > 0) {
           categories = allData;
