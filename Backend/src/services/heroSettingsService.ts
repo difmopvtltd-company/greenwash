@@ -1,5 +1,7 @@
 import { supabase } from '../config/supabase';
 
+export type FestivalTheme = 'none' | 'christmas' | 'new_year' | 'diwali';
+
 export interface HeroSettings {
   badge_text: string;
   headline_prefix: string;
@@ -17,6 +19,8 @@ export interface HeroSettings {
   stat2_value: string;
   stat2_label: string;
   image_url: string;
+  festival_theme?: FestivalTheme;
+  festival_animations?: boolean;
 }
 
 export const DEFAULT_HERO_SETTINGS: HeroSettings = {
@@ -35,7 +39,9 @@ export const DEFAULT_HERO_SETTINGS: HeroSettings = {
   stat1_label: 'Happy Clients',
   stat2_value: '10+',
   stat2_label: 'Store Locations',
-  image_url: '/assets/hero.png'
+  image_url: '/assets/hero.png',
+  festival_theme: 'christmas',
+  festival_animations: true
 };
 
 const LOCAL_STORAGE_KEY = 'greenwash_hero_settings';

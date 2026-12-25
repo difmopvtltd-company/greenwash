@@ -16,7 +16,8 @@ import {
   heroSettingsService,
   DEFAULT_HERO_SETTINGS
 } from '@backend/services/heroSettingsService';
-import type { HeroSettings } from '@backend/services/heroSettingsService';
+import type { HeroSettings, FestivalTheme } from '@backend/services/heroSettingsService';
+import { useFestivalTheme } from '../../contexts/FestivalThemeContext';
 
 export const HeroSettingsPage: React.FC = () => {
   const [settings, setSettings] = useState<HeroSettings>(DEFAULT_HERO_SETTINGS);
@@ -26,6 +27,7 @@ export const HeroSettingsPage: React.FC = () => {
   const [successMessage, setSuccessMessage] = useState('');
   const [errorMessage, setErrorMessage] = useState('');
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const { refreshTheme } = useFestivalTheme();
 
   useEffect(() => {
     loadSettings();
@@ -78,6 +80,7 @@ export const HeroSettingsPage: React.FC = () => {
       setSaving(true);
       setErrorMessage('');
       await heroSettingsService.updateHeroSettings(settings);
+      await refreshTheme();
       setSuccessMessage('Hero section updated successfully!');
       setTimeout(() => setSuccessMessage(''), 3500);
     } catch (err: any) {
@@ -260,6 +263,42 @@ export const HeroSettingsPage: React.FC = () => {
       <form onSubmit={handleSave} className="grid grid-cols-1 lg:grid-cols-3 gap-8">
         {/* Left 2 Columns: Text & Button Configuration */}
         <div className="lg:col-span-2 space-y-6">
+          {/* Festival Theme & Animations Box */}
+          <div className="bg-white rounded-3xl p-6 sm:p-8 border border-slate-100 shadow-sm space-y-4">
+            <h2 className="text-lg font-bold text-slate-900 flex items-center gap-2 border-b border-slate-100 pb-3">
+              <span className="w-2 h-2 rounded-full bg-rose-500" />
+              Festival &amp; Full-Site Theme
+            </h2>
+            <div className="grid sm:grid-cols-2 gap-4 items-center">
+              <div>
+                <label className="block text-xs font-bold text-slate-600 uppercase tracking-wider mb-2">
+                  Active Festival Theme
+                </label>
+                <select
+                  value={settings.festival_theme || 'none'}
+                  onChange={(e) => handleChange('festival_theme', e.target.value as FestivalTheme)}
+                  className="w-full px-4 py-2.5 rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 text-sm font-semibold bg-white"
+                >
+                  <option value="none">Default (Standard Clean Theme)</option>
+                  <option value="christmas">Christmas (Snowfall + Santa + Garland + Festive Hero)</option>
+                  <option value="new_year">New Year (Golden Sparkles)</option>
+                  <option value="diwali">Diwali (Festive Lights)</option>
+                </select>
+              </div>
+              <label className="flex items-center gap-3 cursor-pointer pt-5">
+                <input
+                  type="checkbox"
+                  checked={settings.festival_animations ?? true}
+                  onChange={(e) => handleChange('festival_animations', e.target.checked)}
+                  className="w-4 h-4 accent-emerald-600 rounded"
+                />
+                <span className="text-sm font-semibold text-slate-700">
+                  Enable Falling Snow / Particle Animations Across All Pages
+                </span>
+              </label>
+            </div>
+          </div>
+
           {/* Main Content Box */}
           <div className="bg-white rounded-3xl p-6 sm:p-8 border border-slate-100 shadow-sm space-y-6">
             <h2 className="text-lg font-bold text-slate-900 flex items-center gap-2 border-b border-slate-100 pb-3">

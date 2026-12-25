@@ -3,8 +3,6 @@ import { useNavigate, Link } from 'react-router-dom';
 import { useAuth } from '../contexts/AuthContext';
 import { supabase } from '@backend/config/supabase';
 import { orderService } from '@backend/services/orderService';
-import { heroSettingsService, DEFAULT_HERO_SETTINGS } from '@backend/services/heroSettingsService';
-import type { HeroSettings } from '@backend/services/heroSettingsService';
 
 import {
   Mail,
@@ -30,7 +28,8 @@ import {
 import { OfferPopup } from '../components/OfferPopup';
 import { FloatingActions } from '../components/FloatingActions';
 import { OfferSlider } from '../components/OfferSlider';
-import { ChristmasFestivalBanner } from '../components/ChristmasFestivalBanner';
+import { SantaHatIcon, ChristmasGarland, SnowyHeroDecor } from '../components/FestivalDecorations';
+import { useFestivalTheme } from '../contexts/FestivalThemeContext';
 
 import { clsx, type ClassValue } from 'clsx';
 import { twMerge } from 'tailwind-merge';
@@ -61,14 +60,12 @@ const Home: React.FC = () => {
   const [loadingItems, setLoadingItems] = useState(false);
   const [orderStep, setOrderStep] = useState<'vendor' | 'items'>('vendor');
   const [isCartOpen, setIsCartOpen] = useState(false);
-  const [heroSettings, setHeroSettings] = useState<HeroSettings>(DEFAULT_HERO_SETTINGS);
-
-  // Fetch dynamic hero settings
-  useEffect(() => {
-    heroSettingsService.getHeroSettings().then(data => {
-      if (data) setHeroSettings(data);
-    });
-  }, []);
+  const { heroSettings, festivalTheme } = useFestivalTheme();
+  const isChristmas = festivalTheme === 'christmas';
+  const heroImageSrc =
+    isChristmas && (!heroSettings.image_url || heroSettings.image_url === '/assets/hero.png')
+      ? '/assets/christmas-hero.png'
+      : heroSettings.image_url || '/assets/hero.png';
 
   // Fetch all active vendors on mount
   useEffect(() => {
@@ -204,7 +201,10 @@ const Home: React.FC = () => {
       {/* Navbar */}
       <nav className="fixed top-0 left-0 right-0 z-50 bg-white shadow-sm border-b border-emerald-50">
         <div className="max-w-7xl mx-auto px-6 h-20 flex items-center justify-between">
-          <div className="flex items-center cursor-pointer transition-transform active:scale-95" onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}>
+          <div className="relative flex items-center cursor-pointer transition-transform active:scale-95" onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}>
+            {isChristmas && (
+              <SantaHatIcon className="w-7 h-7 sm:w-8 sm:h-8 absolute -top-2.5 -left-2 -rotate-12 pointer-events-none z-10" />
+            )}
             <img
               src="/assets/logo.jpeg"
               alt="Green Wash Co Logo"
@@ -264,8 +264,15 @@ const Home: React.FC = () => {
       </nav>
 
       {/* Hero Section */}
-      <section id="home" className="relative pt-24 pb-12 lg:pt-28 lg:pb-20 overflow-hidden bg-emerald-50/20">
-        <ChristmasFestivalBanner />
+      <section
+        id="home"
+        className={cn(
+          'relative pt-24 pb-16 lg:pt-28 lg:pb-24 overflow-hidden',
+          isChristmas ? 'bg-gradient-to-b from-[#EAF4FA] via-[#F4FAFD] to-white' : 'bg-emerald-50/20'
+        )}
+      >
+        {isChristmas && <ChristmasGarland />}
+        {isChristmas && <SnowyHeroDecor />}
         {/* Wave Background */}
         <div className="absolute top-0 right-0 w-[60%] h-full bg-emerald-200/20 blur-[120px] rounded-full translate-x-1/2 -translate-y-1/2 -z-10" />
 
@@ -275,7 +282,10 @@ const Home: React.FC = () => {
               <Zap size={12} className="fill-emerald-600" />
               <span>{heroSettings.badge_text || 'Premium Laundry Service'}</span>
             </div>
-            <h1 className="text-4xl lg:text-6xl font-black text-slate-900 leading-[1.1] mb-6">
+            <h1 className="relative text-4xl lg:text-6xl font-black text-slate-900 leading-[1.1] mb-6">
+              {isChristmas && (
+                <SantaHatIcon className="w-9 h-9 sm:w-11 sm:h-11 absolute -top-5 -left-5 -rotate-12 pointer-events-none z-10" />
+              )}
               {heroSettings.headline_prefix || 'Perfectly'}{' '}
               <span className="text-emerald-500 italic bg-white/40 ring-1 ring-emerald-100 rounded-lg px-2">
                 {heroSettings.headline_highlight || 'clean'}
@@ -343,7 +353,7 @@ const Home: React.FC = () => {
             <div className="relative z-10 w-full max-w-lg mx-auto overflow-hidden rounded-[3rem]">
               <div className="absolute inset-0 bg-emerald-500/10 blur-3xl rounded-full translate-y-10" />
               <img
-                src={heroSettings.image_url || '/assets/hero.png'}
+                src={heroImageSrc}
                 alt="Laundry Illustration"
                 className="relative z-10 w-full object-contain"
                 onError={(e) => {

@@ -2,6 +2,7 @@ import React from 'react';
 import { BrowserRouter as Router, Routes, Route, Navigate } from 'react-router-dom';
 import { AuthProvider } from './contexts/AuthContext';
 import { LanguageProvider } from './contexts/LanguageContext';
+import { FestivalThemeProvider } from './contexts/FestivalThemeContext';
 import { RoleRoute, CustomerRoute } from './components/ProtectedRoute';
 import { DashboardLayout } from './layouts/DashboardLayout';
 import CustomerLayout from './layouts/CustomerLayout';
@@ -67,7 +68,8 @@ const App: React.FC = () => {
   return (
     <Router>
       <LanguageProvider>
-        <AuthProvider>
+        <FestivalThemeProvider>
+          <AuthProvider>
           <Routes>
             {/* ─── Public ─── */}
             <Route path="/" element={<Home />} />
@@ -119,6 +121,7 @@ const App: React.FC = () => {
             <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>
         </AuthProvider>
+        </FestivalThemeProvider>
       </LanguageProvider>
     </Router>
   );
