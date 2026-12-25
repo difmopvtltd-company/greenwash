@@ -267,8 +267,8 @@ const Home: React.FC = () => {
       <section
         id="home"
         className={cn(
-          'relative pt-24 pb-16 lg:pt-28 lg:pb-24 overflow-hidden',
-          isChristmas ? 'bg-gradient-to-b from-[#EAF4FA] via-[#F4FAFD] to-white' : 'bg-emerald-50/20'
+          'relative pt-28 pb-20 lg:pt-32 lg:pb-28 overflow-hidden',
+          isChristmas ? 'bg-gradient-to-b from-[#DCEEF8] via-[#EEF7FC] to-white' : 'bg-emerald-50/20'
         )}
       >
         {isChristmas && <ChristmasGarland />}
@@ -284,7 +284,7 @@ const Home: React.FC = () => {
             </div>
             <h1 className="relative text-4xl lg:text-6xl font-black text-slate-900 leading-[1.1] mb-6">
               {isChristmas && (
-                <SantaHatIcon className="w-9 h-9 sm:w-11 sm:h-11 absolute -top-5 -left-5 -rotate-12 pointer-events-none z-10" />
+                <SantaHatIcon className="w-11 h-11 sm:w-12 sm:h-12 absolute -top-6 -left-4 -rotate-12 pointer-events-none z-10" />
               )}
               {heroSettings.headline_prefix || 'Perfectly'}{' '}
               <span className="text-emerald-500 italic bg-white/40 ring-1 ring-emerald-100 rounded-lg px-2">
@@ -349,13 +349,19 @@ const Home: React.FC = () => {
             </div>
           </div>
 
-          <div className="relative">
-            <div className="relative z-10 w-full max-w-lg mx-auto overflow-hidden rounded-[3rem]">
+          <div className="relative z-10">
+            <div className={cn(
+              'relative z-10 w-full mx-auto overflow-hidden',
+              isChristmas ? 'max-w-2xl rounded-3xl' : 'max-w-lg rounded-[3rem]'
+            )}>
               <div className="absolute inset-0 bg-emerald-500/10 blur-3xl rounded-full translate-y-10" />
               <img
                 src={heroImageSrc}
                 alt="Laundry Illustration"
-                className="relative z-10 w-full object-contain"
+                className={cn(
+                  'relative z-10 w-full',
+                  isChristmas ? 'object-cover object-right scale-110 origin-right' : 'object-contain'
+                )}
                 onError={(e) => {
                   (e.target as HTMLImageElement).src = '/assets/hero.png';
                 }}
