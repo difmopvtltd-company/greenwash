@@ -43,7 +43,7 @@ export const DEFAULT_HERO_SETTINGS: HeroSettings = {
   image_url: '/assets/hero.png',
   festival_theme: 'christmas',
   festival_animations: true,
-  festival_offer_badge: 'Christmas Special • Flat 40% OFF'
+  festival_offer_badge: 'Christmas Special • Flat 25% OFF (Same Day Only)'
 };
 
 const LOCAL_STORAGE_KEY = 'greenwash_hero_settings';

@@ -305,7 +305,7 @@ export const HeroSettingsPage: React.FC = () => {
                 type="text"
                 value={settings.festival_offer_badge ?? ''}
                 onChange={(e) => handleChange('festival_offer_badge', e.target.value)}
-                placeholder="e.g. Christmas Special • Flat 40% OFF"
+                placeholder="e.g. Christmas Special • Flat 25% OFF (Same Day Only)"
                 className="w-full px-4 py-2.5 rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 text-sm font-semibold"
               />
             </div>
