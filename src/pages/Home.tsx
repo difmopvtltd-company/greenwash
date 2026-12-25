@@ -30,6 +30,7 @@ import {
 import { OfferPopup } from '../components/OfferPopup';
 import { FloatingActions } from '../components/FloatingActions';
 import { OfferSlider } from '../components/OfferSlider';
+import { ChristmasFestivalBanner } from '../components/ChristmasFestivalBanner';
 
 import { clsx, type ClassValue } from 'clsx';
 import { twMerge } from 'tailwind-merge';
@@ -264,6 +265,7 @@ const Home: React.FC = () => {
 
       {/* Hero Section */}
       <section id="home" className="relative pt-24 pb-12 lg:pt-28 lg:pb-20 overflow-hidden bg-emerald-50/20">
+        <ChristmasFestivalBanner />
         {/* Wave Background */}
         <div className="absolute top-0 right-0 w-[60%] h-full bg-emerald-200/20 blur-[120px] rounded-full translate-x-1/2 -translate-y-1/2 -z-10" />
 
