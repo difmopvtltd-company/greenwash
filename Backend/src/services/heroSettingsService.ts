@@ -21,6 +21,7 @@ export interface HeroSettings {
   image_url: string;
   festival_theme?: FestivalTheme;
   festival_animations?: boolean;
+  festival_offer_badge?: string;
 }
 
 export const DEFAULT_HERO_SETTINGS: HeroSettings = {
@@ -41,7 +42,8 @@ export const DEFAULT_HERO_SETTINGS: HeroSettings = {
   stat2_label: 'Store Locations',
   image_url: '/assets/hero.png',
   festival_theme: 'christmas',
-  festival_animations: true
+  festival_animations: true,
+  festival_offer_badge: 'Christmas Special • Flat 40% OFF'
 };
 
 const LOCAL_STORAGE_KEY = 'greenwash_hero_settings';

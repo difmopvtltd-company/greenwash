@@ -297,6 +297,18 @@ export const HeroSettingsPage: React.FC = () => {
                 </span>
               </label>
             </div>
+            <div>
+              <label className="block text-xs font-bold text-slate-600 uppercase tracking-wider mb-2">
+                Festival Offer Badge (shown when festival theme is active)
+              </label>
+              <input
+                type="text"
+                value={settings.festival_offer_badge ?? ''}
+                onChange={(e) => handleChange('festival_offer_badge', e.target.value)}
+                placeholder="e.g. Christmas Special • Flat 40% OFF"
+                className="w-full px-4 py-2.5 rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-500 text-sm font-semibold"
+              />
+            </div>
           </div>
 
           {/* Main Content Box */}

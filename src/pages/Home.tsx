@@ -278,9 +278,16 @@ const Home: React.FC = () => {
 
         <div className="max-w-7xl mx-auto px-6 grid lg:grid-cols-2 gap-12 items-center">
           <div className="relative z-10">
-            <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-emerald-100/50 text-emerald-600 text-[10px] font-bold uppercase tracking-wider mb-4">
-              <Zap size={12} className="fill-emerald-600" />
-              <span>{heroSettings.badge_text || 'Premium Laundry Service'}</span>
+            <div className="flex flex-wrap items-center gap-2 mb-4">
+              <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-emerald-100/50 text-emerald-600 text-[10px] font-bold uppercase tracking-wider">
+                <Zap size={12} className="fill-emerald-600" />
+                <span>{heroSettings.badge_text || 'Premium Laundry Service'}</span>
+              </div>
+              {festivalTheme !== 'none' && heroSettings.festival_offer_badge && (
+                <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-red-600 text-white text-[10px] font-black uppercase tracking-wider">
+                  <span>🎄 {heroSettings.festival_offer_badge}</span>
+                </div>
+              )}
             </div>
             <h1 className="relative text-4xl lg:text-6xl font-black text-slate-900 leading-[1.1] mb-6">
               {isChristmas && (
